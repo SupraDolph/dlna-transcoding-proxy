@@ -1,0 +1,89 @@
+# dlna-transcoding-proxy configuration
+#
+# NOTE: parsed by a minimal, dependency-free parser (see internal/config).
+# Stick to 2-space indentation, plain "key: value" pairs, and avoid YAML
+# features not shown here (lists, anchors, multiline strings, flow style).
+
+listen:
+  # Bind address for our HTTP server (description.xml, SOAP control, GENA
+  # events) and for the SSDP announcer. Leave empty to bind all interfaces.
+  interface: ""
+  http_port: "8200"
+
+network:
+  # Local network interface SSDP traffic (both discovering the real
+  # renderer and announcing our virtual one) binds to. Leave empty to let
+  # the OS pick. Set this explicitly on multi-homed hosts — very common on
+  # macOS (Wi-Fi "en0" + Ethernet + one or more VPN "utun*" interfaces) —
+  # where the default route is often NOT the LAN the renderer is on and
+  # SSDP silently gets no replies. Can be overridden per-run with -interface.
+  interface: ""
+
+renderers:
+
+  AVR171:
+    # "auto" derives a stable UUID from the renderer name (SHA-1 based,
+    # RFC 4122 v5). Set an explicit UUID here if you ever need to pin it.
+    uuid: auto
+
+    target:
+      # IP address of the real physical DLNA renderer (the Harman Kardon,
+      # Denon, Marantz, Yamaha AVR...). We discover its exact port and
+      # control URLs automatically via SSDP — just point us at the IP.
+      ip: 192.168.0.30
+
+    discovery:
+      # auto (default): try SSDP first; if it finds nothing, fall back to
+      #   description_url below (if set).
+      # ssdp: SSDP only, fail if nothing responds.
+      # direct: skip SSDP entirely, fetch description_url directly. Use
+      #   this if your AVR's SSDP is unreliable/disabled but you know its
+      #   device description URL (check the AVR's network settings page,
+      #   or run `dlna-transcoding-proxy -dump-ssdp` once to capture it).
+      mode: auto
+      #description_url: "http://192.168.0.30:8080/description.xml"
+
+
+    audio:
+      # Phase 1 note: this policy is parsed and available, but NOT yet
+      # enforced — Phase 1 is a pure pass-through relay. Phase 3 wires
+      # these rules into internal/soaprelay's SetAVTransportURI intercept.
+
+      opus:
+        action: transcode
+        # AVR171 advertises DLNA LPCM (audio/L16), not audio/wav.
+        codec: lpcm
+
+      vorbis:
+        action: transcode
+        codec: lpcm
+
+      flac:
+        action: direct
+
+      mp3:
+        action: direct
+
+      aac:
+        action: direct
+
+      alac:
+        action: direct
+
+      pcm:
+        action: direct
+
+      max_samplerate: "48000"
+      max_bitdepth: "16"
+
+  # Add more renderers here, each gets its own SSDP identity and virtual
+  # device, all served on the same HTTP port under /<name>/...
+  #
+  # LivingRoomYamaha:
+  #   uuid: auto
+  #   target:
+  #     ip: 192.168.100.40
+  #   audio:
+  #     opus:
+  #       action: transcode
+  #       codec: wav
