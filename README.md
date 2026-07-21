@@ -77,6 +77,7 @@ Clone the repository into your deployment directory (e.g., `/opt/dlna-proxy`), w
 ```bash
 git clone https://github.com/supradolph/dlna-transcoding-proxy.git /opt/dlna-proxy
 cd /opt/dlna-proxy
+docker build -t dlna-transcoding-proxy:latest .
 
 ```
 
@@ -107,9 +108,12 @@ version: '3.8'
 
 services:
   dlna-proxy:
-    build:
-      context: /opt/dlna-proxy
-      dockerfile: Dockerfile
+#Only if not built at step 1
+#    build:
+#      context: /opt/dlna-proxy
+#      dockerfile: Dockerfile
+  image: dlna-transcoding-proxy:latest
+
     container_name: dlna-transcoding-proxy
     restart: unless-stopped
     network_mode: host
