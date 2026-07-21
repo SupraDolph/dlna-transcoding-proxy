@@ -212,7 +212,7 @@ func registerRoutes(mux *http.ServeMux, name string, vd *device.VirtualDevice, r
 
 		mux.HandleFunc(prefix+"/"+shortName+"/control", rl.Handler(serviceType))
 		svc, _ := real.Service(serviceType)
-		er := eventrelay.New(shortName, svc.EventSubURL, ourBaseURL+prefix+"/"+shortName+"/upstream-event", logger)
+		er := eventrelay.New(shortName, svc.EventSubURL, ourBaseURL+prefix+"/"+shortName+"/upstream-event", ourBaseURL+prefix, logger)
 		mux.HandleFunc(prefix+"/"+shortName+"/event", er.DownstreamHandler)
 		mux.HandleFunc(prefix+"/"+shortName+"/upstream-event", er.UpstreamNotifyHandler)
 		eventRelays = append(eventRelays, er)

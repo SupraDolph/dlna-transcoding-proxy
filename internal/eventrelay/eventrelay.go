@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"dlna-transcoding-proxy/internal/soaprelay"
 )
 
 const defaultTimeoutSeconds = 1800
@@ -28,11 +30,12 @@ type subscriber struct {
 
 // Relay maintains subscriptions for one UPnP evented service.
 type Relay struct {
-	serviceName string
-	upstreamURL string
-	callbackURL string
-	logger      *slog.Logger
-	client      *http.Client
+	serviceName   string
+	upstreamURL   string
+	callbackURL   string
+	streamBaseURL string
+	logger        *slog.Logger
+	client        *http.Client
 
 	mu          sync.Mutex
 	subscribers map[string]*subscriber
@@ -41,10 +44,16 @@ type Relay struct {
 	cancel      context.CancelFunc
 }
 
-func New(serviceName, upstreamURL, callbackURL string, logger *slog.Logger) *Relay {
+// streamBaseURL is the renderer's own externally-reachable base URL (e.g.
+// "http://192.168.100.177:8200/AVR171", same value soaprelay.Relay was
+// built with) — needed so NOTIFY bodies forwarded from the physical
+// renderer can have our /stream proxy URLs restored back to the original
+// source URLs before reaching controllers (see soaprelay.RestoreOriginalURIs).
+func New(serviceName, upstreamURL, callbackURL, streamBaseURL string, logger *slog.Logger) *Relay {
 	return &Relay{
 		serviceName: serviceName, upstreamURL: upstreamURL, callbackURL: callbackURL,
-		logger: logger, client: &http.Client{Timeout: 10 * time.Second},
+		streamBaseURL: streamBaseURL,
+		logger:        logger, client: &http.Client{Timeout: 10 * time.Second},
 		subscribers: map[string]*subscriber{},
 	}
 }
@@ -183,6 +192,7 @@ func (er *Relay) UpstreamNotifyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to read event", http.StatusBadRequest)
 		return
 	}
+	body = soaprelay.RestoreOriginalURIs(er.streamBaseURL, body)
 	w.WriteHeader(http.StatusOK)
 	for sid, sub := range er.snapshotSubscribers() {
 		go er.publish(sid, sub, body)

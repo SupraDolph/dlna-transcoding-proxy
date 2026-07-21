@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -185,6 +186,14 @@ func (rl *Relay) relay(w http.ResponseWriter, r *http.Request, svc renderer.Serv
 		}
 		responseBody = rl.applyVirtualState(action, responseBody)
 	}
+	// The renderer reflects back whatever URI we told it to play — which,
+	// for a transcoded track, is OUR /stream proxy URL, not the original
+	// source. Controllers correlate "what the renderer reports playing"
+	// (GetMediaInfo/GetPositionInfo, and GENA LastChange events) against
+	// the original URLs they queued; left unrestored, this mismatch is
+	// what causes track/position display to desync after an AVR-driven
+	// auto-advance to a queued (SetNextAVTransportURI) track.
+	responseBody = RestoreOriginalURIs(rl.StreamBaseURL, responseBody)
 	// Rewritten SOAP bodies (virtual volume/transport state) can have a
 	// different size from the renderer's original response.
 	w.Header().Set("Content-Length", strconv.Itoa(len(responseBody)))
@@ -275,6 +284,48 @@ func (rl *Relay) interceptSetAVTransportURI(_ context.Context, body []byte) []by
 		return body
 	}
 	return buf.Bytes()
+}
+
+// streamURLPattern matches our own StreamURL()-generated URLs at whatever
+// XML-escaping depth they appear at on the wire: once for a plain SOAP
+// response body (GetMediaInfo, GetPositionInfo), twice for a GENA
+// LastChange event (whose <Event> document is itself escaped as text
+// content of the outer NOTIFY body). The separator capture group tells
+// RestoreOriginalURIs which depth it found, so it can re-escape the
+// restored original URL to match — inserting it unescaped, or escaped
+// once too few/many times, would make the surrounding XML invalid.
+func streamURLPattern(streamBaseURL string) *regexp.Regexp {
+	prefix := regexp.QuoteMeta(streamBaseURL + "/stream?url=")
+	return regexp.MustCompile(prefix + `([^<>&"]*)(&amp;amp;|&amp;|&)format=[A-Za-z0-9]+`)
+}
+
+// RestoreOriginalURIs rewrites every occurrence of our own /stream proxy
+// URL back to the original source URL it was generated from (recovered
+// directly from the url= query parameter — no extra state needed). See
+// the call site in relay() and eventrelay's UpstreamNotifyHandler for why:
+// controllers need to see the URL they themselves queued, not ours, to
+// correctly recognize automatic (gapless/queued) track transitions.
+func RestoreOriginalURIs(streamBaseURL string, xmlFragment []byte) []byte {
+	if streamBaseURL == "" {
+		return xmlFragment
+	}
+	re := streamURLPattern(streamBaseURL)
+	return re.ReplaceAllFunc(xmlFragment, func(match []byte) []byte {
+		sub := re.FindSubmatch(match)
+		encoded, sep := string(sub[1]), string(sub[2])
+		original, err := url.QueryUnescape(encoded)
+		if err != nil {
+			return match // leave untouched rather than risk corrupting it
+		}
+		switch sep {
+		case "&amp;amp;":
+			return []byte(escapeXML(escapeXML(original))) // two levels deep (GENA LastChange)
+		case "&amp;":
+			return []byte(escapeXML(original)) // one level deep (plain SOAP response)
+		default: // bare "&", not normally on the wire but handled defensively
+			return []byte(original)
+		}
+	})
 }
 
 func escapeXML(s string) string {
