@@ -1,3 +1,5 @@
+/!\ Abondonned see https://github.com/kenyonj/airbridge witch is more powerfull.
+
 ## Context: Breathing New Life into Aging Hardware
 
 Many network amplifiers (such as older Harman Kardon, Denon, Marantz, or Yamaha models) deliver exceptional audio quality but lack support for modern streaming codecs (like **Opus** or **Vorbis**) delivered by modern media servers (like Jellyfin) and mobile controllers (like Symfonium).
